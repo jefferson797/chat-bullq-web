@@ -46,8 +46,24 @@ interface InvitationInfo {
 }
 
 export const authService = {
+  /** Como se entra aqui: TunerID configurado? Senha local aberta a todos ou só à emergência? */
+  async modo(): Promise<{ tunerid: boolean; senha: 'todos' | 'emergencia' }> {
+    const { data } = await api.get<{ data: { tunerid: boolean; senha: 'todos' | 'emergencia' } }>('/auth/modo');
+    return data.data;
+  },
+
   async login(payload: LoginPayload): Promise<AuthResponse> {
     const { data } = await api.post<{ data: AuthResponse }>('/auth/login', payload);
+    return data.data;
+  },
+
+  /**
+   * Troca o bilhete do TunerID por uma sessão daqui. Quem faz a troca de
+   * verdade é o SERVIDOR do Conversas, com o segredo dele: o navegador só
+   * carrega o bilhete de um lado para o outro.
+   */
+  async loginPorTunerId(codigo: string): Promise<AuthResponse> {
+    const { data } = await api.post<{ data: AuthResponse }>('/auth/sso/tunerid', { codigo });
     return data.data;
   },
 
