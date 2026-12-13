@@ -9,6 +9,7 @@ import { contactDisplayName, contactRealName } from '@/lib/contact-display';
 import { ChatInput } from './chat-input';
 import { ConversationHeader } from './conversation-header';
 import { StoryReplyCard } from './story-reply-card';
+import { ReplyQuote } from './reply-quote';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import { AudioMessagePlayer } from './audio-message-player';
 import {
@@ -426,6 +427,29 @@ export function ChatPanel({
     const olderDeduped = olderMessages.filter((m) => !recentIds.has(m.id));
     return [...olderDeduped, ...messages];
   }, [olderMessages, messages]);
+
+  // Índices pra achar a mensagem citada (por id interno ou id do WhatsApp)
+  // e desenhar a caixinha "respondeu a esta foto" com miniatura.
+  const messageLookup = useMemo(() => {
+    const byId = new Map<string, Message>();
+    const byExternal = new Map<string, Message>();
+    for (const m of allMessages) {
+      byId.set(m.id, m);
+      if (m.externalId) byExternal.set(m.externalId, m);
+    }
+    return { byId, byExternal };
+  }, [allMessages]);
+
+  const jumpToMessage = useCallback((targetId: string) => {
+    const el = document.getElementById(`msg-${targetId}`);
+    if (!el) {
+      toast.info('Essa mensagem está mais acima — carregue as mensagens anteriores.');
+      return;
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('ring-2', 'ring-primary');
+    setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1500);
+  }, []);
 
   const loadOlder = useCallback(async () => {
     if (loadingOlder || oldestPage >= totalPages) return;
@@ -902,45 +926,21 @@ export function ChatPanel({
                           fallback do Instagram que persistimos via
                           metadata.replyTo). Click scrolla até a msg
                           original quando a temos no histórico carregado. */}
-                      {msg.metadata?.replyTo &&
-                        (msg.metadata.replyTo.previewText ||
-                          msg.metadata.replyTo.senderName) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const targetId = msg.metadata?.replyTo?.messageId;
-                              if (!targetId) return;
-                              const el = document.getElementById(
-                                `msg-${targetId}`,
-                              );
-                              if (el) {
-                                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                el.classList.add('ring-2', 'ring-primary');
-                                setTimeout(
-                                  () =>
-                                    el.classList.remove('ring-2', 'ring-primary'),
-                                  1500,
-                                );
-                              }
-                            }}
-                            className={`mb-1 block w-full rounded-md border-l-2 border-primary px-2 py-1 text-left text-xs ${
-                              isOutbound
-                                ? 'bg-primary/10 text-primary-foreground/80'
-                                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800/70 dark:text-zinc-300 dark:hover:bg-zinc-800'
-                            }`}
-                          >
-                            {msg.metadata.replyTo.senderName && (
-                              <p className="text-[10px] font-semibold opacity-80">
-                                {msg.metadata.replyTo.senderName}
-                              </p>
-                            )}
-                            {msg.metadata.replyTo.previewText && (
-                              <p className="mt-0.5 truncate">
-                                {msg.metadata.replyTo.previewText}
-                              </p>
-                            )}
-                          </button>
-                        )}
+                      {msg.metadata?.replyTo && !msg.metadata.replyTo.story && !msg.metadata.replyTo.ad && (
+                        <ReplyQuote
+                          replyTo={msg.metadata.replyTo}
+                          original={
+                            (msg.metadata.replyTo.messageId &&
+                              messageLookup.byId.get(msg.metadata.replyTo.messageId)) ||
+                            (msg.metadata.replyTo.externalMessageId &&
+                              messageLookup.byExternal.get(msg.metadata.replyTo.externalMessageId)) ||
+                            undefined
+                          }
+                          isOutbound={isOutbound}
+                          contactName={conversation.contact?.name}
+                          onJump={jumpToMessage}
+                        />
+                      )}
                       {isRevoked ? (
                         <div
                           className={`flex items-center gap-2 rounded-2xl border border-dashed px-4 py-2.5 italic ${

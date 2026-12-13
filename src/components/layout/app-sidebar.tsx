@@ -8,6 +8,7 @@ import {
   Building2,
   ChevronUp,
   Zap,
+  CircleDashed,
 } from 'lucide-react';
 import { InboxTree } from '@/features/inbox-views/components/inbox-tree';
 import { JarvisTree } from '@/features/ai-agents/components/jarvis-tree';
@@ -39,6 +40,7 @@ import {
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/automations', label: 'Automações', icon: Zap },
+  { href: '/stories', label: 'Stories', icon: CircleDashed },
 ];
 
 export function AppSidebar() {

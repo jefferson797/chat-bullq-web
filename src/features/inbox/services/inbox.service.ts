@@ -94,6 +94,10 @@ export interface ReplyContext {
   previewText?: string;
   /** Nome de quem enviou a msg original — UI mostra acima do preview. */
   senderName?: string;
+  /** Tipo da msg original (IMAGE, TEXT...). */
+  type?: string;
+  /** API não achou a msg citada no histórico. */
+  missing?: boolean;
 }
 
 export interface TranscriptionResult {
