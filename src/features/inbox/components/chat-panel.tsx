@@ -14,6 +14,7 @@ import { ConversationSidePanel, type SidePanelMode } from './conversation-side-p
 import type { QuickReplyAttachment } from '@/features/quick-replies/services/quick-replies.service';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import { AudioMessagePlayer } from './audio-message-player';
+import { UndecryptableBubble } from './undecryptable-bubble';
 import {
   MediaImage,
   MediaVideo,
@@ -1126,6 +1127,8 @@ export function ChatPanel({
                             {formatTime(msg.createdAt)}
                           </span>
                         </div>
+                      ) : msg.metadata?.undecryptable ? (
+                        <UndecryptableBubble msg={msg} time={formatTime(msg.createdAt)} />
                       ) : msg.type === 'AUDIO' ? (
                         <>
                           <AudioMessagePlayer

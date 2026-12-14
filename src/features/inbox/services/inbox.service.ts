@@ -405,6 +405,14 @@ export const inboxService = {
     return data.data;
   },
 
+  /** Pede ao celular uma nova cópia de uma mensagem que chegou sem abrir. */
+  async reloadMessage(messageId: string): Promise<{
+    result: 'requested' | 'already_recovered' | 'not_found' | 'unsupported_channel' | 'expired' | 'failed';
+  }> {
+    const { data } = await api.post(`/messages/${messageId}/reload`, {});
+    return data.data;
+  },
+
   /** Nota interna (só a equipe vê; não vai pro WhatsApp). */
   async createNote(conversationId: string, text: string): Promise<Message> {
     const { data } = await api.post('/messages/notes', { conversationId, text });
