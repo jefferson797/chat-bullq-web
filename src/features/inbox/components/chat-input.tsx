@@ -5,7 +5,8 @@ import { Send, Paperclip, Mic, Trash2, Square, Loader2, Zap, Smile } from 'lucid
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import { useAudioRecorder } from '../hooks/use-audio-recorder';
-import { quickRepliesService } from '@/features/quick-replies/services/quick-replies.service';
+import { quickRepliesService, type QuickReplyAttachment } from '@/features/quick-replies/services/quick-replies.service';
+import { AttachmentChips } from '@/features/quick-replies/components/attachments-picker';
 import { useOrgId } from '@/hooks/use-org-query-key';
 
 interface ChatInputProps {
@@ -19,6 +20,8 @@ interface ChatInputProps {
   contactName?: string | null;
   /** Arquivos soltos no painel da conversa (drag & drop). */
   incomingFiles?: { files: File[]; key: number } | null;
+  /** Envia um anexo já hospedado (anexos de resposta rápida). */
+  onSendAttachment?: (att: QuickReplyAttachment, index: number) => Promise<void>;
 }
 
 // Espelha o whitelist do backend (UploadsService.ALLOWED_MEDIA_MIME) — o
@@ -67,11 +70,13 @@ const EMOJI_PALETTE: { char: string; label: string }[] = [
   { char: '😎', label: 'estilo' },
 ];
 
-export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey, incomingFiles }: ChatInputProps) {
+export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey, incomingFiles, onSendAttachment }: ChatInputProps) {
   const [text, setText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
   const [isSendingFile, setIsSendingFile] = useState(false);
+  // Anexos da resposta rápida escolhida — saem antes do texto ao enviar.
+  const [pendingAttachments, setPendingAttachments] = useState<QuickReplyAttachment[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recorder = useAudioRecorder();
@@ -140,9 +145,10 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
   );
 
   const applyQuickReply = useCallback(
-    (rawContent: string) => {
+    (rawContent: string, attachments: QuickReplyAttachment[] = []) => {
       const content = substituteVars(rawContent);
       setText(content);
+      setPendingAttachments(onSendAttachment ? attachments : []);
       setSlashDismissed(true);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
@@ -154,7 +160,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
         }
       });
     },
-    [substituteVars],
+    [substituteVars, onSendAttachment],
   );
 
   // Emoji picker — insere o emoji na posição do cursor (mantém o texto já
@@ -183,10 +189,16 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
 
   const handleSubmit = useCallback(async () => {
     const trimmed = text.trim();
-    if (!trimmed || isSending) return;
+    if ((!trimmed && pendingAttachments.length === 0) || isSending) return;
     setIsSending(true);
     try {
-      await onSend(trimmed);
+      if (pendingAttachments.length && onSendAttachment) {
+        for (let i = 0; i < pendingAttachments.length; i++) {
+          await onSendAttachment(pendingAttachments[i], i);
+        }
+        setPendingAttachments([]);
+      }
+      if (trimmed) await onSend(trimmed);
       setText('');
       if (textareaRef.current) {
         textareaRef.current.style.height = 'auto';
@@ -194,7 +206,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
     } finally {
       setIsSending(false);
     }
-  }, [text, isSending, onSend]);
+  }, [text, isSending, onSend, pendingAttachments, onSendAttachment]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Menu de respostas rápidas aberto: setas navegam, Enter/Tab inserem.
@@ -211,7 +223,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        applyQuickReply(slashMatches[slashIndex].content);
+        applyQuickReply(slashMatches[slashIndex].content, slashMatches[slashIndex].attachments ?? []);
         return;
       }
       if (e.key === 'Escape') {
@@ -390,7 +402,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
 
   // IDLE MODE: text input + mic button.
   const canRecord = !!onSendAudio;
-  const showMic = canRecord && !text.trim();
+  const showMic = canRecord && !text.trim() && pendingAttachments.length === 0;
 
   return (
     <div className="relative border-t border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
@@ -408,7 +420,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
                 key={qr.id}
                 type="button"
                 onMouseEnter={() => setSlashIndex(i)}
-                onClick={() => applyQuickReply(qr.content)}
+                onClick={() => applyQuickReply(qr.content, qr.attachments ?? [])}
                 className={`flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors ${
                   i === slashIndex
                     ? 'bg-primary/[0.06] dark:bg-primary/10'
@@ -463,6 +475,15 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
             </div>
           </div>
         </>
+      )}
+      {pendingAttachments.length > 0 && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-900">
+          <span className="text-xs text-zinc-500">Vai junto:</span>
+          <AttachmentChips
+            items={pendingAttachments}
+            onRemove={(i) => setPendingAttachments((cur) => cur.filter((_, k) => k !== i))}
+          />
+        </div>
       )}
       <div className="flex items-end gap-2">
         <input

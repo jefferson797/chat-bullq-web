@@ -9,6 +9,11 @@ import {
   type QuickReply,
 } from '@/features/quick-replies/services/quick-replies.service';
 import { useOrgId } from '@/hooks/use-org-query-key';
+import type { QuickReplyAttachment } from '@/features/quick-replies/services/quick-replies.service';
+import {
+  AttachmentChips,
+  AttachmentsPicker,
+} from '@/features/quick-replies/components/attachments-picker';
 
 // remove a barra inicial e espaços — o atalho é sempre uma palavra
 function normalizeShortcut(v: string) {
@@ -22,11 +27,13 @@ export default function SettingsQuickRepliesPage() {
   const [shortcut, setShortcut] = useState('');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [attachments, setAttachments] = useState<QuickReplyAttachment[]>([]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editShortcut, setEditShortcut] = useState('');
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
+  const [editAttachments, setEditAttachments] = useState<QuickReplyAttachment[]>([]);
 
   const { data: replies, isLoading } = useQuery({
     queryKey: ['quick-replies', orgId],
@@ -36,7 +43,7 @@ export default function SettingsQuickRepliesPage() {
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['quick-replies'] });
 
-  const canCreate = shortcut.trim() && title.trim() && content.trim();
+  const canCreate = shortcut.trim() && title.trim() && (content.trim() || attachments.length > 0);
 
   const handleCreate = async () => {
     if (!canCreate) return;
@@ -45,10 +52,12 @@ export default function SettingsQuickRepliesPage() {
         shortcut: normalizeShortcut(shortcut),
         title: title.trim(),
         content: content.trim(),
+        attachments,
       });
       setShortcut('');
       setTitle('');
       setContent('');
+      setAttachments([]);
       toast.success('Resposta rápida criada');
       refresh();
     } catch (err: any) {
@@ -65,6 +74,7 @@ export default function SettingsQuickRepliesPage() {
         shortcut: normalizeShortcut(editShortcut),
         title: editTitle.trim(),
         content: editContent.trim(),
+        attachments: editAttachments,
       });
       setEditingId(null);
       toast.success('Resposta atualizada');
@@ -93,6 +103,7 @@ export default function SettingsQuickRepliesPage() {
     setEditShortcut(qr.shortcut);
     setEditTitle(qr.title);
     setEditContent(qr.content);
+    setEditAttachments(qr.attachments ?? []);
   };
 
   const inputCls =
@@ -165,6 +176,12 @@ export default function SettingsQuickRepliesPage() {
             — trocamos pelo nome do contato ao inserir a resposta.
           </p>
         </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            Anexos (opcional) — vão junto quando a resposta for usada
+          </label>
+          <AttachmentsPicker value={attachments} onChange={setAttachments} />
+        </div>
         <div className="flex justify-end">
           <button
             onClick={handleCreate}
@@ -222,6 +239,7 @@ export default function SettingsQuickRepliesPage() {
                     rows={3}
                     className={`${inputCls} resize-y`}
                   />
+                  <AttachmentsPicker value={editAttachments} onChange={setEditAttachments} />
                   <div className="flex justify-end gap-2">
                     <button
                       onClick={() => setEditingId(null)}
@@ -251,6 +269,11 @@ export default function SettingsQuickRepliesPage() {
                     <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-zinc-500 dark:text-zinc-400">
                       {qr.content}
                     </p>
+                    {!!qr.attachments?.length && (
+                      <div className="mt-2">
+                        <AttachmentChips items={qr.attachments} />
+                      </div>
+                    )}
                   </div>
                   <div className="flex shrink-0 gap-1">
                     <button

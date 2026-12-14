@@ -11,6 +11,7 @@ import { ConversationHeader } from './conversation-header';
 import { StoryReplyCard } from './story-reply-card';
 import { ReplyQuote, ReplyThumb, previewFromMessage } from './reply-quote';
 import { ConversationSidePanel, type SidePanelMode } from './conversation-side-panel';
+import type { QuickReplyAttachment } from '@/features/quick-replies/services/quick-replies.service';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import { AudioMessagePlayer } from './audio-message-player';
 import {
@@ -684,10 +685,23 @@ export function ChatPanel({
   // trocar de conversa (via key prop do ChatPanel) ou ao mandar a msg.
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
 
+  // Ref espelho: vários envios em sequência (anexos + texto) leem a
+  // citação daqui e a consomem — assim ela vai só na primeira mensagem.
+  const replyRef = useRef<Message | null>(null);
   const startReply = useCallback((message: Message) => {
+    replyRef.current = message;
     setReplyingTo(message);
   }, []);
-  const cancelReply = useCallback(() => setReplyingTo(null), []);
+  const cancelReply = useCallback(() => {
+    replyRef.current = null;
+    setReplyingTo(null);
+  }, []);
+  const takeReplyId = () => {
+    const id = replyRef.current?.id;
+    replyRef.current = null;
+    setReplyingTo(null);
+    return id;
+  };
 
   // Forward state — qual mensagem está sendo encaminhada (abre o picker de
   // conversa de destino). null = dialog fechado.
@@ -697,7 +711,7 @@ export function ChatPanel({
   }, []);
 
   const handleSend = async (text: string) => {
-    const replyToMessageId = replyingTo?.id;
+    const replyToMessageId = takeReplyId();
     try {
       // Insere a mensagem no cache com a resposta do POST — não dependemos
       // só do message:new via socket pra mostrar a própria mensagem (se o
@@ -709,7 +723,6 @@ export function ChatPanel({
         replyToMessageId,
       });
       if (sent?.id) mergeMessage(sent);
-      setReplyingTo(null);
     } catch (err) {
       // Fallback: if send fails before the socket event arrives, force a refresh.
       queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
@@ -719,9 +732,8 @@ export function ChatPanel({
 
   const handleSendAudio = async (blob: Blob) => {
     try {
-      const sent = await inboxService.sendAudioMessage(conversation.id, blob, replyingTo?.id);
+      const sent = await inboxService.sendAudioMessage(conversation.id, blob, takeReplyId());
       if (sent?.id) mergeMessage(sent);
-      setReplyingTo(null);
     } catch (err) {
       queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
       throw err;
@@ -737,10 +749,31 @@ export function ChatPanel({
         conversation.id,
         file,
         undefined,
-        index === 0 ? replyingTo?.id : undefined,
+        index === 0 ? takeReplyId() : undefined,
       );
       if (sent?.id) mergeMessage(sent);
-      if (index === 0) setReplyingTo(null);
+    } catch (err) {
+      queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
+      throw err;
+    }
+  };
+
+  // Anexo de resposta rápida (já hospedado): manda direto pela URL. Se o
+  // operador estava respondendo uma msg, a citação vai no primeiro anexo.
+  const handleSendAttachment = async (att: QuickReplyAttachment, index: number) => {
+    try {
+      const sent = await inboxService.sendMessage({
+        conversationId: conversation.id,
+        type: att.type,
+        content: {
+          mediaUrl: att.url,
+          mimeType: att.mimeType,
+          fileSize: att.size,
+          fileName: att.fileName,
+        },
+        replyToMessageId: index === 0 ? takeReplyId() : undefined,
+      });
+      if (sent?.id) mergeMessage(sent);
     } catch (err) {
       queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
       throw err;
@@ -1188,6 +1221,7 @@ export function ChatPanel({
         onSendFile={handleSendFile}
         focusKey={replyingTo?.id}
         incomingFiles={droppedFiles}
+        onSendAttachment={handleSendAttachment}
         disabled={conversation.status === 'CLOSED'}
         contactName={contactRealName(conversation.contact)}
       />
