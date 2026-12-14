@@ -9,7 +9,7 @@ import { contactDisplayName, contactRealName } from '@/lib/contact-display';
 import { ChatInput } from './chat-input';
 import { ConversationHeader } from './conversation-header';
 import { StoryReplyCard } from './story-reply-card';
-import { ReplyQuote } from './reply-quote';
+import { ReplyQuote, ReplyThumb, previewFromMessage } from './reply-quote';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import { AudioMessagePlayer } from './audio-message-player';
 import {
@@ -692,18 +692,28 @@ export function ChatPanel({
 
   const handleSendAudio = async (blob: Blob) => {
     try {
-      const sent = await inboxService.sendAudioMessage(conversation.id, blob);
+      const sent = await inboxService.sendAudioMessage(conversation.id, blob, replyingTo?.id);
       if (sent?.id) mergeMessage(sent);
+      setReplyingTo(null);
     } catch (err) {
       queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
       throw err;
     }
   };
 
-  const handleSendFile = async (file: File) => {
+  // Vários arquivos de uma vez (ex: 2 fotos): vão em sequência, na ordem
+  // escolhida. Se o operador estava "respondendo" uma msg, a citação vai
+  // só na primeira — igual ao WhatsApp.
+  const handleSendFile = async (file: File, index = 0) => {
     try {
-      const sent = await inboxService.sendMediaMessage(conversation.id, file);
+      const sent = await inboxService.sendMediaMessage(
+        conversation.id,
+        file,
+        undefined,
+        index === 0 ? replyingTo?.id : undefined,
+      );
       if (sent?.id) mergeMessage(sent);
+      if (index === 0) setReplyingTo(null);
     } catch (err) {
       queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
       throw err;
@@ -843,7 +853,7 @@ export function ChatPanel({
                         Reactions e bolhas curtas mantêm o botão visível.
                         Mensagens já revogadas não mostram ações. */}
                     {isOutbound && !isRevoked && (
-                      <div className="flex items-center gap-1 self-center opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="flex items-center gap-1 self-center opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           onClick={() => startReply(msg)}
@@ -1055,7 +1065,7 @@ export function ChatPanel({
                       )}
                     </div>
                     {!isOutbound && (
-                      <div className="flex items-center gap-1 self-center opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="flex items-center gap-1 self-center opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           onClick={() => startReply(msg)}
@@ -1093,6 +1103,7 @@ export function ChatPanel({
         onSend={handleSend}
         onSendAudio={handleSendAudio}
         onSendFile={handleSendFile}
+        focusKey={replyingTo?.id}
         disabled={conversation.status === 'CLOSED'}
         contactName={contactRealName(conversation.contact)}
       />
@@ -1142,11 +1153,8 @@ function ReplyPreviewBar({
     message.direction === 'OUTBOUND'
       ? message.sender?.name || 'Você'
       : (message.senderName ?? 'Cliente');
-  const c = (message.content ?? {}) as Record<string, any>;
-  const preview =
-    (typeof c.text === 'string' && c.text) ||
-    (typeof c.caption === 'string' && c.caption) ||
-    `[${(message.type || 'mensagem').toLowerCase()}]`;
+  const preview = previewFromMessage(message);
+  const hasThumb = message.type === 'IMAGE' || message.type === 'VIDEO' || message.type === 'STICKER';
   return (
     <div className="flex items-center gap-2 border-t border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex-1 min-w-0 border-l-2 border-primary pl-2">
@@ -1155,6 +1163,7 @@ function ReplyPreviewBar({
           {preview}
         </p>
       </div>
+      {hasThumb && <ReplyThumb message={message} />}
       <button
         type="button"
         onClick={onCancel}

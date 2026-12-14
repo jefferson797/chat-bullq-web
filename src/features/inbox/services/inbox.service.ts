@@ -388,10 +388,15 @@ export const inboxService = {
     return data.data;
   },
 
-  async sendAudioMessage(conversationId: string, blob: Blob): Promise<Message> {
+  async sendAudioMessage(
+    conversationId: string,
+    blob: Blob,
+    replyToMessageId?: string,
+  ): Promise<Message> {
     const upload = await this.uploadAudio(blob);
     return this.sendMessage({
       conversationId,
+      replyToMessageId,
       type: 'AUDIO',
       content: {
         mediaUrl: upload.url,
@@ -426,6 +431,7 @@ export const inboxService = {
     conversationId: string,
     file: File,
     caption?: string,
+    replyToMessageId?: string,
   ): Promise<Message> {
     const upload = await this.uploadMedia(file);
     const mime = upload.mimeType || file.type || '';
@@ -436,6 +442,7 @@ export const inboxService = {
         : 'DOCUMENT';
     return this.sendMessage({
       conversationId,
+      replyToMessageId,
       type,
       content: {
         mediaUrl: upload.url,

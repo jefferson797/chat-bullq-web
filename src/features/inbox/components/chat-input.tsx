@@ -11,8 +11,10 @@ import { useOrgId } from '@/hooks/use-org-query-key';
 interface ChatInputProps {
   onSend: (text: string) => Promise<void>;
   onSendAudio?: (blob: Blob) => Promise<void>;
-  onSendFile?: (file: File) => Promise<void>;
+  onSendFile?: (file: File, index: number) => Promise<void>;
   disabled?: boolean;
+  /** Muda quando o operador clica em "Responder" — leva o cursor pro campo. */
+  focusKey?: string | null;
   /** Nome do contato da conversa — usado pra substituir {{nome}} nas respostas rápidas. */
   contactName?: string | null;
 }
@@ -63,7 +65,7 @@ const EMOJI_PALETTE: { char: string; label: string }[] = [
   { char: '😎', label: 'estilo' },
 ];
 
-export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName }: ChatInputProps) {
+export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey }: ChatInputProps) {
   const [text, setText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
@@ -71,6 +73,10 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recorder = useAudioRecorder();
+
+  useEffect(() => {
+    if (focusKey) textareaRef.current?.focus();
+  }, [focusKey]);
 
   // ─── Respostas rápidas (gatilho "/") ──────────────────────────────
   const orgId = useOrgId();
@@ -242,21 +248,28 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
+      const files = Array.from(e.target.files ?? []);
       // Limpa o value pra permitir reenviar o MESMO arquivo em seguida —
       // sem isso o onChange não dispara na segunda escolha.
       e.target.value = '';
-      if (!file || !onSendFile) return;
+      if (files.length === 0 || !onSendFile) return;
       setIsSendingFile(true);
-      try {
-        await onSendFile(file);
-      } catch (err: any) {
-        toast.error(
-          err?.response?.data?.message || err?.message || 'Erro ao enviar arquivo',
-        );
-      } finally {
-        setIsSendingFile(false);
+      let failed = 0;
+      // Em sequência (não em paralelo) pra chegarem na ordem escolhida.
+      for (let i = 0; i < files.length; i++) {
+        try {
+          await onSendFile(files[i], i);
+        } catch (err: any) {
+          failed++;
+          toast.error(
+            `${files.length > 1 ? `${files[i].name}: ` : ''}${
+              err?.response?.data?.message || err?.message || 'Erro ao enviar arquivo'
+            }`,
+          );
+        }
       }
+      if (files.length > 1 && failed === 0) toast.success(`${files.length} arquivos enviados`);
+      setIsSendingFile(false);
     },
     [onSendFile],
   );
@@ -423,6 +436,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           accept={FILE_ACCEPT}
           onChange={handleFileChange}
           className="hidden"

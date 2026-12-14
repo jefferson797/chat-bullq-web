@@ -30,7 +30,7 @@ const TYPE_LABELS: Record<string, string> = {
   LOCATION: '📍 Localização',
 };
 
-function previewFromMessage(m: Message): string {
+export function previewFromMessage(m: Message): string {
   const c = m.content ?? {};
   const text = (typeof c.text === 'string' && c.text.trim()) || (typeof c.caption === 'string' && c.caption.trim()) || '';
   const label = TYPE_LABELS[m.type];
@@ -45,7 +45,7 @@ function senderFromMessage(m: Message, contactName?: string | null): string {
   return m.sender?.name || m.senderName || 'Você';
 }
 
-function Thumb({ message }: { message: Message }) {
+export function ReplyThumb({ message }: { message: Message }) {
   const { url } = useResolvedMedia(message, { mode: 'eager' });
   if (!url) {
     return <div className="h-10 w-10 shrink-0 rounded bg-zinc-200 dark:bg-zinc-700" aria-hidden />;
@@ -86,7 +86,7 @@ export function ReplyQuote({ replyTo, original, isOutbound, contactName, onJump 
         </p>
         {previewText && <p className="mt-0.5 truncate">{previewText}</p>}
       </div>
-      {showThumb && original && <Thumb message={original} />}
+      {showThumb && original && <ReplyThumb message={original} />}
     </button>
   );
 }
