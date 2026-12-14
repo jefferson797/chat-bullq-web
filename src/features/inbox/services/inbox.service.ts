@@ -399,6 +399,12 @@ export const inboxService = {
     return data.data;
   },
 
+  /** Nota interna (só a equipe vê; não vai pro WhatsApp). */
+  async createNote(conversationId: string, text: string): Promise<Message> {
+    const { data } = await api.post('/messages/notes', { conversationId, text });
+    return data.data;
+  },
+
   async sendAudioMessage(
     conversationId: string,
     blob: Blob,

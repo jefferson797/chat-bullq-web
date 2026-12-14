@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
-import { Send, Paperclip, Mic, Trash2, Square, Loader2, Zap, Smile } from 'lucide-react';
+import { Send, Paperclip, Mic, Trash2, Square, Loader2, Zap, Smile, StickyNote } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import { useAudioRecorder } from '../hooks/use-audio-recorder';
@@ -22,6 +22,8 @@ interface ChatInputProps {
   incomingFiles?: { files: File[]; key: number } | null;
   /** Envia um anexo já hospedado (anexos de resposta rápida). */
   onSendAttachment?: (att: QuickReplyAttachment, index: number) => Promise<void>;
+  /** Nota interna (só a equipe vê). Quando presente, aparece a chave Mensagem/Nota. */
+  onSendNote?: (text: string) => Promise<void>;
 }
 
 // Espelha o whitelist do backend (UploadsService.ALLOWED_MEDIA_MIME) — o
@@ -70,13 +72,15 @@ const EMOJI_PALETTE: { char: string; label: string }[] = [
   { char: '😎', label: 'estilo' },
 ];
 
-export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey, incomingFiles, onSendAttachment }: ChatInputProps) {
+export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey, incomingFiles, onSendAttachment, onSendNote }: ChatInputProps) {
   const [text, setText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
   const [isSendingFile, setIsSendingFile] = useState(false);
   // Anexos da resposta rápida escolhida — saem antes do texto ao enviar.
   const [pendingAttachments, setPendingAttachments] = useState<QuickReplyAttachment[]>([]);
+  // Modo nota interna: o texto vira recado pra equipe e NÃO vai pro cliente.
+  const [noteMode, setNoteMode] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recorder = useAudioRecorder();
@@ -148,7 +152,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
     (rawContent: string, attachments: QuickReplyAttachment[] = []) => {
       const content = substituteVars(rawContent);
       setText(content);
-      setPendingAttachments(onSendAttachment ? attachments : []);
+      setPendingAttachments(onSendAttachment && !noteMode ? attachments : []);
       setSlashDismissed(true);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
@@ -160,7 +164,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
         }
       });
     },
-    [substituteVars, onSendAttachment],
+    [substituteVars, onSendAttachment, noteMode],
   );
 
   // Emoji picker — insere o emoji na posição do cursor (mantém o texto já
@@ -189,6 +193,20 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
 
   const handleSubmit = useCallback(async () => {
     const trimmed = text.trim();
+    if (noteMode && onSendNote) {
+      if (!trimmed || isSending) return;
+      setIsSending(true);
+      try {
+        await onSendNote(trimmed);
+        setText('');
+        if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message || err?.message || 'Erro ao salvar nota');
+      } finally {
+        setIsSending(false);
+      }
+      return;
+    }
     if ((!trimmed && pendingAttachments.length === 0) || isSending) return;
     setIsSending(true);
     try {
@@ -206,7 +224,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
     } finally {
       setIsSending(false);
     }
-  }, [text, isSending, onSend, pendingAttachments, onSendAttachment]);
+  }, [text, isSending, onSend, pendingAttachments, onSendAttachment, noteMode, onSendNote]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Menu de respostas rápidas aberto: setas navegam, Enter/Tab inserem.
@@ -286,7 +304,12 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
   );
 
   useEffect(() => {
-    if (incomingFiles?.files.length) void sendFiles(incomingFiles.files);
+    if (!incomingFiles?.files.length) return;
+    if (noteMode) {
+      toast.info('Nota interna é só texto — volte pra "Mensagem" para enviar arquivos ao cliente.');
+      return;
+    }
+    void sendFiles(incomingFiles.files);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incomingFiles?.key]);
 
@@ -308,6 +331,10 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
       const files = Array.from(e.clipboardData?.files ?? []);
       if (files.length === 0 || !onSendFile) return;
       e.preventDefault();
+      if (noteMode) {
+        toast.info('Nota interna é só texto — volte pra "Mensagem" para enviar arquivos ao cliente.');
+        return;
+      }
       const named = files.map((f, idx) =>
         f.name && f.name !== 'image.png'
           ? f
@@ -315,7 +342,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
       );
       void sendFiles(named);
     },
-    [onSendFile, sendFiles],
+    [onSendFile, sendFiles, noteMode],
   );
 
   const formatElapsed = (ms: number) => {
@@ -402,7 +429,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
 
   // IDLE MODE: text input + mic button.
   const canRecord = !!onSendAudio;
-  const showMic = canRecord && !text.trim() && pendingAttachments.length === 0;
+  const showMic = canRecord && !noteMode && !text.trim() && pendingAttachments.length === 0;
 
   return (
     <div className="relative border-t border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
@@ -476,6 +503,36 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
           </div>
         </>
       )}
+      {onSendNote && (
+        <div className="mb-2 flex items-center gap-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setNoteMode(false)}
+            className={`rounded-md px-2.5 py-1 font-medium ${
+              !noteMode ? 'bg-primary/10 text-primary' : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            Mensagem
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNoteMode(true);
+              setPendingAttachments([]);
+              textareaRef.current?.focus();
+            }}
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
+              noteMode
+                ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <StickyNote className="h-3.5 w-3.5" />
+            Nota interna
+          </button>
+          {noteMode && <span className="ml-1 text-amber-700 dark:text-amber-300">o cliente não recebe</span>}
+        </div>
+      )}
       {pendingAttachments.length > 0 && (
         <div className="mb-2 flex items-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-900">
           <span className="text-xs text-zinc-500">Vai junto:</span>
@@ -497,7 +554,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={!onSendFile || isSendingFile}
+          disabled={!onSendFile || isSendingFile || noteMode}
           className="mb-1 rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800"
           aria-label="Anexar arquivo"
         >
@@ -526,9 +583,13 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
           onKeyDown={handleKeyDown}
           onInput={handleInput}
           onPaste={handlePaste}
-          placeholder="Digite uma mensagem..."
+          placeholder={noteMode ? 'Nota interna — só a equipe vê, o cliente NÃO recebe' : 'Digite uma mensagem...'}
           rows={1}
-          className="max-h-40 min-h-[40px] flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm placeholder:text-zinc-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className={`max-h-40 min-h-[40px] flex-1 resize-none rounded-xl border px-4 py-2.5 text-sm focus:outline-none focus:ring-1 dark:text-zinc-100 ${
+            noteMode
+              ? 'border-amber-400 bg-amber-50 placeholder:text-amber-700/70 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-500/60 dark:bg-amber-500/10 dark:placeholder:text-amber-300/70'
+              : 'border-zinc-200 bg-zinc-50 placeholder:text-zinc-400 focus:border-primary focus:ring-primary dark:border-zinc-700 dark:bg-zinc-900'
+          }`}
         />
         {showMic ? (
           <button
@@ -542,9 +603,13 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
         ) : (
           <button
             onClick={handleSubmit}
-            disabled={!text.trim() || isSending}
-            className="mb-1 rounded-lg bg-primary p-2.5 text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-            aria-label="Enviar mensagem"
+            disabled={(!text.trim() && (noteMode || pendingAttachments.length === 0)) || isSending}
+            className={`mb-1 rounded-lg p-2.5 transition-colors disabled:opacity-50 ${
+              noteMode
+                ? 'bg-amber-500 text-white hover:bg-amber-600'
+                : 'bg-primary text-primary-foreground hover:bg-primary/90'
+            }`}
+            aria-label={noteMode ? 'Salvar nota interna' : 'Enviar mensagem'}
           >
             {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </button>

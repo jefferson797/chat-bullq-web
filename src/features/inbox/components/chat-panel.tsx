@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCheck, Clock, AlertCircle, ExternalLink, Reply, Forward, Trash2, X, Ban, ChevronUp, Loader2 } from 'lucide-react';
+import { Check, CheckCheck, Clock, AlertCircle, ExternalLink, Reply, Forward, Trash2, X, Ban, ChevronUp, Loader2, StickyNote } from 'lucide-react';
 import { toast } from 'sonner';
 import { inboxService, type Conversation, type Message } from '../services/inbox.service';
 import { contactDisplayName, contactRealName } from '@/lib/contact-display';
@@ -758,6 +758,17 @@ export function ChatPanel({
     }
   };
 
+  // Nota interna: só pra equipe. Não leva citação (o cliente não vê).
+  const handleSendNote = async (text: string) => {
+    try {
+      const sent = await inboxService.createNote(conversation.id, text);
+      if (sent?.id) mergeMessage(sent);
+    } catch (err) {
+      queryClient.invalidateQueries({ queryKey: ['messages', conversation.id] });
+      throw err;
+    }
+  };
+
   // Anexo de resposta rápida (já hospedado): manda direto pela URL. Se o
   // operador estava respondendo uma msg, a citação vai no primeiro anexo.
   const handleSendAttachment = async (att: QuickReplyAttachment, index: number) => {
@@ -949,6 +960,32 @@ export function ChatPanel({
                 const dateKey = `${msgDate.getFullYear()}-${msgDate.getMonth()}-${msgDate.getDate()}`;
                 const showDateSeparator = dateKey !== lastDateKey;
                 lastDateKey = dateKey;
+                const dateSeparator = showDateSeparator ? (
+                  <div className="flex justify-center pb-1 pt-3 first:pt-0">
+                    <span className="rounded-full bg-zinc-200/80 px-3 py-1 text-[11px] font-medium text-zinc-600 shadow-sm dark:bg-zinc-800 dark:text-zinc-300">
+                      {formatDateSeparator(msg.createdAt)}
+                    </span>
+                  </div>
+                ) : null;
+                // Nota interna: cartão amarelo no meio, sem Responder/Encaminhar
+                // (o cliente nunca recebe isso).
+                if (msg.metadata?.internalNote) {
+                  return (
+                    <Fragment key={msg.id}>
+                      {dateSeparator}
+                      <div id={`msg-${msg.id}`} className="flex justify-center">
+                        <div className="w-full max-w-[85%] rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 shadow-sm dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
+                          <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            <StickyNote className="h-3.5 w-3.5" />
+                            Nota interna · {msg.sender?.name || 'Equipe'} · {formatTime(msg.createdAt)}
+                            <span className="ml-auto font-normal opacity-80">o cliente não vê</span>
+                          </p>
+                          <p className="whitespace-pre-wrap break-words">{msg.content?.text}</p>
+                        </div>
+                      </div>
+                    </Fragment>
+                  );
+                }
                 return (
                   <Fragment key={msg.id}>
                   {showDateSeparator && (
@@ -1222,6 +1259,7 @@ export function ChatPanel({
         focusKey={replyingTo?.id}
         incomingFiles={droppedFiles}
         onSendAttachment={handleSendAttachment}
+        onSendNote={handleSendNote}
         disabled={conversation.status === 'CLOSED'}
         contactName={contactRealName(conversation.contact)}
       />
