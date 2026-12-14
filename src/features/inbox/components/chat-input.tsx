@@ -17,6 +17,8 @@ interface ChatInputProps {
   focusKey?: string | null;
   /** Nome do contato da conversa — usado pra substituir {{nome}} nas respostas rápidas. */
   contactName?: string | null;
+  /** Arquivos soltos no painel da conversa (drag & drop). */
+  incomingFiles?: { files: File[]; key: number } | null;
 }
 
 // Espelha o whitelist do backend (UploadsService.ALLOWED_MEDIA_MIME) — o
@@ -65,7 +67,7 @@ const EMOJI_PALETTE: { char: string; label: string }[] = [
   { char: '😎', label: 'estilo' },
 ];
 
-export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey }: ChatInputProps) {
+export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactName, focusKey, incomingFiles }: ChatInputProps) {
   const [text, setText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
@@ -246,12 +248,9 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
     }
   }, [recorder, onSendAudio]);
 
-  const handleFileChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(e.target.files ?? []);
-      // Limpa o value pra permitir reenviar o MESMO arquivo em seguida —
-      // sem isso o onChange não dispara na segunda escolha.
-      e.target.value = '';
+  // Envia uma lista de arquivos em sequência (clipe, Ctrl+V ou arrastar).
+  const sendFiles = useCallback(
+    async (files: File[]) => {
       if (files.length === 0 || !onSendFile) return;
       setIsSendingFile(true);
       let failed = 0;
@@ -272,6 +271,39 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
       setIsSendingFile(false);
     },
     [onSendFile],
+  );
+
+  useEffect(() => {
+    if (incomingFiles?.files.length) void sendFiles(incomingFiles.files);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingFiles?.key]);
+
+  const handleFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(e.target.files ?? []);
+      // Limpa o value pra permitir reenviar o MESMO arquivo em seguida —
+      // sem isso o onChange não dispara na segunda escolha.
+      e.target.value = '';
+      void sendFiles(files);
+    },
+    [sendFiles],
+  );
+
+  // Ctrl+V de imagem (print, mockup copiado): envia direto. Texto colado
+  // segue o comportamento normal do campo.
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length === 0 || !onSendFile) return;
+      e.preventDefault();
+      const named = files.map((f, idx) =>
+        f.name && f.name !== 'image.png'
+          ? f
+          : new File([f], `colado-${Date.now()}-${idx + 1}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type }),
+      );
+      void sendFiles(named);
+    },
+    [onSendFile, sendFiles],
   );
 
   const formatElapsed = (ms: number) => {
@@ -472,6 +504,7 @@ export function ChatInput({ onSend, onSendAudio, onSendFile, disabled, contactNa
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           onInput={handleInput}
+          onPaste={handlePaste}
           placeholder="Digite uma mensagem..."
           rows={1}
           className="max-h-40 min-h-[40px] flex-1 resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm placeholder:text-zinc-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"

@@ -161,12 +161,23 @@ export const inboxService = {
     return data.data;
   },
 
-  async getMessages(conversationId: string, page = 1, limit = 50): Promise<{
+  async getMessages(
+    conversationId: string,
+    page = 1,
+    limit = 50,
+    filters: { types?: string[]; q?: string } = {},
+  ): Promise<{
     messages: Message[];
     pagination: any;
   }> {
     const { data } = await api.get('/messages', {
-      params: { conversationId, page, limit },
+      params: {
+        conversationId,
+        page,
+        limit,
+        ...(filters.types?.length ? { types: filters.types.join(',') } : {}),
+        ...(filters.q ? { q: filters.q } : {}),
+      },
     });
     return data.data;
   },

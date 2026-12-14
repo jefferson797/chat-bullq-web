@@ -10,6 +10,7 @@ import { ChatInput } from './chat-input';
 import { ConversationHeader } from './conversation-header';
 import { StoryReplyCard } from './story-reply-card';
 import { ReplyQuote, ReplyThumb, previewFromMessage } from './reply-quote';
+import { ConversationSidePanel, type SidePanelMode } from './conversation-side-panel';
 import { ForwardMessageDialog } from './forward-message-dialog';
 import { AudioMessagePlayer } from './audio-message-player';
 import {
@@ -440,15 +441,22 @@ export function ChatPanel({
     return { byId, byExternal };
   }, [allMessages]);
 
-  const jumpToMessage = useCallback((targetId: string) => {
-    const el = document.getElementById(`msg-${targetId}`);
-    if (!el) {
-      toast.info('Essa mensagem está mais acima — carregue as mensagens anteriores.');
-      return;
-    }
+  // Ir até uma mensagem (citação, busca, galeria). Se ela é antiga e ainda
+  // não está carregada, o efeito abaixo vai carregando páginas anteriores
+  // até achar (limite de segurança de 20 páginas).
+  const [pendingJump, setPendingJump] = useState<{ id: string; tries: number } | null>(null);
+  const highlight = (el: HTMLElement) => {
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.add('ring-2', 'ring-primary');
-    setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1500);
+    setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1600);
+  };
+  const jumpToMessage = useCallback((targetId: string) => {
+    const el = document.getElementById(`msg-${targetId}`);
+    if (el) {
+      highlight(el);
+      return;
+    }
+    setPendingJump({ id: targetId, tries: 0 });
   }, []);
 
   const loadOlder = useCallback(async () => {
@@ -468,6 +476,25 @@ export function ChatPanel({
       setLoadingOlder(false);
     }
   }, [loadingOlder, oldestPage, totalPages, conversation.id]);
+
+  useEffect(() => {
+    if (!pendingJump || loadingOlder) return;
+    const el = document.getElementById(`msg-${pendingJump.id}`);
+    if (el) {
+      // espera o layout ancorar o scroll antes de rolar até ela
+      requestAnimationFrame(() => highlight(el));
+      setPendingJump(null);
+      return;
+    }
+    if (oldestPage >= totalPages || pendingJump.tries >= 20) {
+      toast.info('Não encontrei essa mensagem no histórico carregado.');
+      setPendingJump(null);
+      return;
+    }
+    setPendingJump({ ...pendingJump, tries: pendingJump.tries + 1 });
+    void loadOlder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingJump?.id, pendingJump?.tries, loadingOlder, allMessages.length]);
 
   // Após prepender mensagens antigas, mantém a posição de scroll do usuário
   // (sem o "pulo" pro topo). Só age quando há âncora pendente.
@@ -720,6 +747,38 @@ export function ChatPanel({
     }
   };
 
+  // Arrastar arquivos pra conversa: o painel inteiro aceita o drop e repassa
+  // pro ChatInput enviar (mesma fila/toasts do clipe e do Ctrl+V).
+  const [panelMode, setPanelMode] = useState<SidePanelMode | null>(null);
+  const togglePanel = (m: SidePanelMode) => setPanelMode((cur) => (cur === m ? null : m));
+  const [dragOver, setDragOver] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<{ files: File[]; key: number } | null>(null);
+  const dragDepth = useRef(0);
+  const canDrop = conversation.status !== 'CLOSED';
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const onDragEnter = (e: React.DragEvent) => {
+    if (!canDrop || !hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current++;
+    setDragOver(true);
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragOver(false);
+  };
+  const onDragOverPanel = (e: React.DragEvent) => {
+    if (canDrop && hasFiles(e)) e.preventDefault();
+  };
+  const onDropPanel = (e: React.DragEvent) => {
+    if (!canDrop || !hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragOver(false);
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length) setDroppedFiles({ files, key: Date.now() });
+  };
+
   // Hora embaixo de cada bolha. Se a msg não for de hoje, prefixa com
   // a data curta ("DD/MM 16:58") pra não precisar caçar o separador
   // rolando o histórico inteiro.
@@ -767,13 +826,37 @@ export function ChatPanel({
     // pelo conteúdo (default min-height de flex children) e empurra o
     // ChatInput pra fora do painel — quebra dramaticamente quando o pai
     // é um modal com altura fixa.
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragEnter={onDragEnter}
+      onDragLeave={onDragLeave}
+      onDragOver={onDragOverPanel}
+      onDrop={onDropPanel}
+    >
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[1px]">
+          <p className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-primary shadow dark:bg-zinc-900">
+            Solte para enviar nesta conversa
+          </p>
+        </div>
+      )}
       <ConversationHeader
         conversation={conversation}
         onUpdate={onConversationUpdate}
         onToggleAgentLogs={onToggleAgentLogs}
         agentLogsOpen={agentLogsOpen}
+        onOpenPanel={togglePanel}
+        panelMode={panelMode}
       />
+      {panelMode && (
+        <ConversationSidePanel
+          conversationId={conversation.id}
+          mode={panelMode}
+          onModeChange={setPanelMode}
+          onClose={() => setPanelMode(null)}
+          onJump={jumpToMessage}
+        />
+      )}
 
       <PendingActionsList conversationId={conversation.id} />
 
@@ -1104,6 +1187,7 @@ export function ChatPanel({
         onSendAudio={handleSendAudio}
         onSendFile={handleSendFile}
         focusKey={replyingTo?.id}
+        incomingFiles={droppedFiles}
         disabled={conversation.status === 'CLOSED'}
         contactName={contactRealName(conversation.contact)}
       />

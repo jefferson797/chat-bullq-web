@@ -14,6 +14,8 @@ import {
   Mail,
   Send,
   Activity,
+  Search,
+  Images,
   UserPlus,
 } from 'lucide-react';
 import { ConversationAiToggle } from './conversation-ai-toggle';
@@ -30,6 +32,9 @@ interface ConversationHeaderProps {
   /** When provided, renders a toggle button for the agent-runs sidebar. */
   onToggleAgentLogs?: () => void;
   agentLogsOpen?: boolean;
+  /** Abre o painel lateral (Buscar / Arquivos e mídias). */
+  onOpenPanel?: (mode: 'search' | 'media') => void;
+  panelMode?: 'search' | 'media' | null;
 }
 
 function ChannelBadge({ type, name }: { type: string; name: string }) {
@@ -103,6 +108,8 @@ export function ConversationHeader({
   conversation,
   onUpdate,
   onToggleAgentLogs,
+  onOpenPanel,
+  panelMode,
   agentLogsOpen,
 }: ConversationHeaderProps) {
   const queryClient = useQueryClient();
@@ -211,6 +218,34 @@ export function ConversationHeader({
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
         </button>
+        {onOpenPanel && (
+          <>
+            <button
+              onClick={() => onOpenPanel('search')}
+              title="Buscar na conversa"
+              aria-label="Buscar na conversa"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                panelMode === 'search'
+                  ? 'bg-primary/10 text-primary dark:bg-primary/15'
+                  : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-300'
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => onOpenPanel('media')}
+              title="Arquivos e mídias"
+              aria-label="Arquivos e mídias"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                panelMode === 'media'
+                  ? 'bg-primary/10 text-primary dark:bg-primary/15'
+                  : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-300'
+              }`}
+            >
+              <Images className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
         {onToggleAgentLogs && (
           <button
             onClick={onToggleAgentLogs}

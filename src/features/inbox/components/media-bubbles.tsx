@@ -25,6 +25,40 @@ import type { Message } from '../services/inbox.service';
  * surrounding chat bubble.
  */
 
+/**
+ * Baixa a mídia direto pra máquina (sem abrir aba). O atributo `download`
+ * é ignorado em URL de outro domínio (a mídia vem da API), então vai por
+ * fetch + object URL; se falhar (URL do provider sem CORS), abre em aba.
+ */
+export async function downloadMediaFile(url: string, filename: string) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objUrl);
+  } catch {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+/** Nome de arquivo pra foto/vídeo: usa o nome original ou monta um com a data. */
+export function mediaFilename(message: Message): string {
+  const c = message.content ?? {};
+  if (typeof c.fileName === 'string' && c.fileName) return c.fileName;
+  const mime = String(c.mimeType || '');
+  const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.startsWith('video/') ? 'mp4' : 'jpg';
+  const d = new Date(message.createdAt);
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${message.type === 'VIDEO' ? 'video' : 'foto'}-${stamp}.${ext}`;
+}
+
 interface MediaProps {
   message: Message;
   isOutbound: boolean;
@@ -60,6 +94,17 @@ export function MediaImage({ message, isOutbound }: MediaProps) {
               loading="lazy"
             />
           </button>
+        ) : null}
+        {url ? (
+          <button
+            type="button"
+            onClick={() => void downloadMediaFile(url, mediaFilename(message))}
+            className="absolute right-1.5 top-1.5 rounded-full bg-black/55 p-1.5 text-white opacity-0 transition-opacity hover:bg-black/75 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+            aria-label="Baixar foto"
+            title="Baixar foto"
+          >
+            <Download className="h-4 w-4" />
+          </button>
         ) : (
           <MediaSkeleton
             label={loading ? 'Carregando imagem…' : error || 'Imagem'}
@@ -73,7 +118,12 @@ export function MediaImage({ message, isOutbound }: MediaProps) {
         <p className="mt-1.5 whitespace-pre-wrap break-words text-sm">{caption}</p>
       )}
       {zoomOpen && url && (
-        <ImageLightbox url={url} alt={caption || 'Imagem'} onClose={() => setZoomOpen(false)} />
+        <ImageLightbox
+          url={url}
+          alt={caption || 'Imagem'}
+          onClose={() => setZoomOpen(false)}
+          onDownload={() => void downloadMediaFile(url, mediaFilename(message))}
+        />
       )}
     </div>
   );
@@ -141,20 +191,7 @@ export function MediaDocument({ message, isOutbound }: MediaProps) {
         target = await retry();
         if (!target) return; // resolve falhou — o rótulo de erro já orienta o retry
       }
-      const res = await fetch(target);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(objUrl);
-    } catch {
-      // Fallback: abre numa aba nova pra o usuário não ficar sem o arquivo.
-      if (target) window.open(target, '_blank', 'noopener,noreferrer');
+      await downloadMediaFile(target, filename);
     } finally {
       setDownloading(false);
     }
@@ -297,10 +334,12 @@ function ImageLightbox({
   url,
   alt,
   onClose,
+  onDownload,
 }: {
   url: string;
   alt: string;
   onClose: () => void;
+  onDownload?: () => void;
 }) {
   // Close on ESC; lock body scroll while open.
   useEffect(() => {
@@ -331,6 +370,20 @@ function ImageLightbox({
       >
         <X className="h-5 w-5" />
       </button>
+      {onDownload && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDownload();
+          }}
+          className="absolute right-16 top-4 flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2 text-sm text-white hover:bg-white/20"
+          aria-label="Baixar"
+        >
+          <Download className="h-4 w-4" />
+          Baixar
+        </button>
+      )}
       <img
         src={url}
         alt={alt}
