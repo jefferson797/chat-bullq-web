@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Instagram, ImageOff } from 'lucide-react';
+import { Instagram, ImageOff, CircleDashed, Video } from 'lucide-react';
+import { STATUS_COLORS } from '@/features/status-posts/services/status-posts.service';
 import type { StoryReplyContext } from '../services/inbox.service';
 
 /**
@@ -20,6 +21,9 @@ export function StoryReplyCard({
   isOutbound: boolean;
 }) {
   const [imgError, setImgError] = useState(false);
+  if (story.source === 'whatsapp') {
+    return <WhatsAppStoryCard story={story} isOutbound={isOutbound} />;
+  }
   const label =
     story.kind === 'mention' ? 'Mencionou você no story' : 'Respondeu ao seu story';
 
@@ -53,6 +57,43 @@ export function StoryReplyCard({
           <span>Mídia do story não disponível (expirada)</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Resposta a um story do WhatsApp publicado pela tela Stories do Conversas. */
+function WhatsAppStoryCard({ story, isOutbound }: { story: StoryReplyContext; isOutbound: boolean }) {
+  const [imgError, setImgError] = useState(false);
+  const bg = story.backgroundColor ? STATUS_COLORS[story.backgroundColor] : '#37474f';
+  return (
+    <div
+      className={`mb-1 flex items-center gap-2.5 overflow-hidden rounded-xl border p-2 ${
+        isOutbound
+          ? 'border-primary/40 bg-primary/10'
+          : 'border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800/60'
+      }`}
+    >
+      {story.type === 'IMAGE' && story.url && !imgError ? (
+        <img src={story.url} alt="Story" onError={() => setImgError(true)} className="h-14 w-10 shrink-0 rounded-md object-cover" />
+      ) : story.type === 'VIDEO' ? (
+        <span className="flex h-14 w-10 shrink-0 items-center justify-center rounded-md bg-zinc-800 text-white">
+          <Video className="h-4 w-4" />
+        </span>
+      ) : (
+        <span
+          className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md p-1 text-center text-[7px] font-semibold leading-tight text-white"
+          style={{ backgroundColor: bg }}
+        >
+          {(story.text || '').slice(0, 40)}
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+          <CircleDashed className="h-3 w-3" />
+          Respondeu ao seu story
+        </p>
+        {story.text && <p className="mt-0.5 line-clamp-2 text-xs text-zinc-600 dark:text-zinc-300">{story.text}</p>}
+      </div>
     </div>
   );
 }

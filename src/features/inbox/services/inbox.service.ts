@@ -80,6 +80,12 @@ export interface StoryReplyContext {
   id?: string;
   url?: string;
   kind?: 'reply' | 'mention';
+  /** 'whatsapp' = story publicado pelo Conversas (tela Stories). */
+  source?: 'whatsapp' | 'instagram';
+  statusPostId?: string;
+  type?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  text?: string | null;
+  backgroundColor?: number | null;
 }
 
 export interface ReplyContext {

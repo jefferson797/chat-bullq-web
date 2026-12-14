@@ -297,7 +297,11 @@ export default function StoriesPage() {
       </div>
 
       <section className="mx-auto w-full max-w-5xl px-4 pb-8 sm:px-6">
-        <h2 className="mb-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300">Publicados recentemente</h2>
+        <h2 className="mb-1 text-sm font-semibold text-zinc-700 dark:text-zinc-300">Publicados recentemente</h2>
+        <p className="mb-2 text-xs text-zinc-500">
+          O WhatsApp não informa quem visualizou — só para quantos contatos foi entregue e quem respondeu.
+          Quem não vê o story: confira se o número está salvo na agenda do celular da empresa (e vice-versa).
+        </p>
         {posts.length === 0 ? (
           <p className="text-sm text-zinc-500">Nenhum story publicado ainda.</p>
         ) : (
@@ -311,6 +315,15 @@ export default function StoriesPage() {
     </div>
   );
 }
+
+const PRIVACY_LABEL: Record<string, string> = {
+  contacts: 'Meus contatos',
+  contact: 'Meus contatos',
+  blacklist: 'Meus contatos, exceto…',
+  contact_blacklist: 'Meus contatos, exceto…',
+  whitelist: 'Só compartilhar com…',
+  allowlist: 'Só compartilhar com…',
+};
 
 function PostRow({ post }: { post: StatusPost }) {
   const when = new Date(post.createdAt).toLocaleString('pt-BR', {
@@ -338,6 +351,27 @@ function PostRow({ post }: { post: StatusPost }) {
           {kind} · {post.channel?.name ?? 'Canal'} · {when}
           {post.createdByName ? ` · ${post.createdByName}` : ''}
         </p>
+        {post.status === 'SENT' && (
+          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-zinc-600 dark:text-zinc-400">
+            {typeof post.sendInfo?.selectedCount === 'number' && (
+              <span title="Contatos para quem o WhatsApp entregou o story">
+                📤 Enviado para <b>{post.sendInfo.selectedCount}</b>
+                {typeof post.sendInfo.audienceCount === 'number' && post.sendInfo.audienceCount > post.sendInfo.selectedCount
+                  ? ` de ${post.sendInfo.audienceCount}`
+                  : ''}{' '}
+                contatos
+              </span>
+            )}
+            <span title="Pessoas que responderam ao story (as respostas aparecem nas conversas)">
+              💬 <b>{post.replyCount ?? 0}</b> {post.replyCount === 1 ? 'resposta' : 'respostas'}
+            </span>
+            {post.sendInfo?.privacyType && (
+              <span title="Privacidade de status configurada no celular do número">
+                🔒 {PRIVACY_LABEL[post.sendInfo.privacyType] ?? post.sendInfo.privacyType}
+              </span>
+            )}
+          </p>
+        )}
         {post.status === 'FAILED' && post.error && (
           <p className="truncate text-xs text-red-600 dark:text-red-400">{post.error}</p>
         )}

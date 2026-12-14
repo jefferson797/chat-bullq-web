@@ -16,6 +16,16 @@ export interface StatusPost {
   status: 'SENT' | 'FAILED';
   error: string | null;
   createdAt: string;
+  /** Retorno do envio (Uazapi). */
+  sendInfo?: {
+    privacyType?: string | null;
+    audienceCount?: number | null;
+    selectedCount?: number | null;
+    contactsInStore?: number | null;
+    partialSend?: boolean | null;
+  } | null;
+  /** Quantas pessoas responderam ao story. */
+  replyCount?: number;
 }
 
 export interface StatusChannel {
