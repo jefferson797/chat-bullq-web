@@ -102,6 +102,8 @@ export default function RadarAtendimentoPage() {
   const vendSel = data?.vendedores.find((v) => v.id === vendedorId);
 
   return (
+    // A área de conteúdo do layout tem altura fixa: a página rola por conta própria (igual Stories/Automações).
+    <div className="h-full overflow-y-auto">
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -234,6 +236,7 @@ export default function RadarAtendimentoPage() {
           {data.regras.esfriouDias.ate} dias sem resposta do cliente. Conta só o horário de atendimento (Respostas automáticas), sem o almoço.
         </p>
       )}
+    </div>
     </div>
   );
 }
