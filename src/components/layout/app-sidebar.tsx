@@ -2,6 +2,7 @@
 
 import {
   LayoutDashboard,
+  Radar,
   Settings,
   LogOut,
   ChevronsUpDown,
@@ -39,6 +40,7 @@ import {
 
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/atendimento', label: 'Radar do atendimento', icon: Radar, soDono: true },
   { href: '/automations', label: 'Automações', icon: Zap },
   { href: '/stories', label: 'Stories', icon: CircleDashed },
 ];
@@ -99,7 +101,9 @@ export function AppSidebar() {
           <InboxTree />
           <PipelinesTree />
           <JarvisTree />
-          {navItems.map((item) => (
+          {navItems
+            .filter((item) => !('soDono' in item && item.soDono) || activeOrg?.role === 'OWNER' || activeOrg?.role === 'ADMIN')
+            .map((item) => (
             <SidebarItem key={item.href} href={item.href}>
               <item.icon className="size-5" />
               <SidebarLabel>{item.label}</SidebarLabel>
