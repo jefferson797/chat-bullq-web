@@ -9,6 +9,15 @@ const API_URL =
 
 type Phase = 'form' | 'sending' | 'done' | 'already';
 
+/** Pergunta extra configurada pela empresa (Organization.settings.csat.questions). */
+interface Pergunta {
+  id: string;
+  label: string;
+  type: 'choice' | 'multi' | 'text';
+  options?: string[];
+  required?: boolean;
+}
+
 export default function AvaliarPage() {
   const params = useParams<{ token: string }>();
   const token = params?.token;
@@ -19,6 +28,12 @@ export default function AvaliarPage() {
   const [phase, setPhase] = useState<Phase>('form');
   const [error, setError] = useState<string | null>(null);
   const [brand, setBrand] = useState<{ orgName: string | null; logoUrl: string | null }>({ orgName: null, logoUrl: null });
+  const [perguntas, setPerguntas] = useState<Pergunta[]>([]);
+  const [respostas, setRespostas] = useState<Record<string, string | string[]>>({});
+  const responder = (id: string, v: string | string[]) => {
+    setRespostas((r) => ({ ...r, [id]: v }));
+    setError(null);
+  };
 
   useEffect(() => {
     if (!token) return;
@@ -27,6 +42,7 @@ export default function AvaliarPage() {
       .then((j) => {
         const b = j?.data ?? j;
         if (b && (b.orgName || b.logoUrl)) setBrand({ orgName: b.orgName ?? null, logoUrl: b.logoUrl ?? null });
+        if (Array.isArray(b?.questions)) setPerguntas(b.questions);
       })
       .catch(() => undefined);
   }, [token]);
@@ -36,13 +52,25 @@ export default function AvaliarPage() {
       setError('Toque em uma estrela pra dar sua nota 🙂');
       return;
     }
+    const faltando = perguntas.find((q) => {
+      const v = respostas[q.id];
+      return q.required && (v == null || v === '' || (Array.isArray(v) && v.length === 0));
+    });
+    if (faltando) {
+      setError(`Responda: ${faltando.label}`);
+      return;
+    }
     setError(null);
     setPhase('sending');
     try {
       const resp = await fetch(`${API_URL}/ratings/public/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ score, comment: comment.trim() || undefined }),
+        body: JSON.stringify({
+          score,
+          comment: comment.trim() || undefined,
+          ...(perguntas.length ? { answers: respostas } : {}),
+        }),
       });
       if (resp.ok) {
         setPhase('done');
@@ -58,6 +86,11 @@ export default function AvaliarPage() {
       }
       if (resp.status === 404) {
         setError('Link de avaliação inválido ou expirado.');
+        setPhase('form');
+        return;
+      }
+      if (resp.status === 400 && msg) {
+        setError(msg);
         setPhase('form');
         return;
       }
@@ -141,6 +174,53 @@ export default function AvaliarPage() {
             <p className="mt-2 h-5 text-center text-sm font-medium text-amber-600 dark:text-amber-400">
               {active ? LABELS[active] : ''}
             </p>
+
+            {perguntas.map((q) => (
+              <fieldset key={q.id} className="mt-5">
+                <legend className="text-sm font-medium text-zinc-800 dark:text-zinc-100">
+                  {q.label}
+                  {!q.required && <span className="font-normal text-zinc-400"> (opcional)</span>}
+                </legend>
+                {q.type === 'text' ? (
+                  <textarea
+                    value={(respostas[q.id] as string) ?? ''}
+                    onChange={(e) => responder(q.id, e.target.value)}
+                    rows={2}
+                    maxLength={500}
+                    className="mt-2 w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                  />
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {q.options!.map((o) => {
+                      const atual = respostas[q.id];
+                      const marcado = q.type === 'multi' ? Array.isArray(atual) && atual.includes(o) : atual === o;
+                      return (
+                        <button
+                          key={o}
+                          type="button"
+                          aria-pressed={marcado}
+                          onClick={() => {
+                            if (q.type === 'multi') {
+                              const lista = Array.isArray(atual) ? atual : [];
+                              responder(q.id, marcado ? lista.filter((x) => x !== o) : [...lista, o]);
+                            } else {
+                              responder(q.id, marcado ? '' : o);
+                            }
+                          }}
+                          className={`rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                            marcado
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-zinc-300 text-zinc-700 hover:border-zinc-400 dark:border-zinc-600 dark:text-zinc-200'
+                          }`}
+                        >
+                          {o}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </fieldset>
+            ))}
 
             <textarea
               value={comment}
